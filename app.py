@@ -36,15 +36,24 @@ LABELS = {
 }
 
 EXOTIC_BRANDS = {
-    'bugatti', 'ferrari', 'lamborghini',
-    'mclaren', 'rolls-royce', 'rolls royce',
-    'bentley', 'aston martin',
-    'koenigsegg', 'pagani'
+    'bugatti',
+    'ferrari',
+    'lamborghini',
+    'mclaren',
+    'rolls-royce',
+    'rolls royce',
+    'bentley',
+    'aston martin',
+    'koenigsegg',
+    'pagani',
+    'maybach',
+    'maserati'
 }
 
 
 @st.cache_data
 def load_data():
+
     path = Path(__file__).with_name('used_cars.csv')
 
     if not path.exists():
@@ -68,7 +77,8 @@ def load_data():
         )
 
     df['model_year'] = pd.to_numeric(
-        df['model_year'], errors='coerce'
+        df['model_year'],
+        errors='coerce'
     )
 
     df = df.replace(
@@ -107,6 +117,7 @@ def train(df, n):
     ])
 
     if n == 3:
+
         y = pd.cut(
             df.price_num,
             [0, 21500, 42598, np.inf],
@@ -123,6 +134,7 @@ def train(df, n):
         )
 
     else:
+
         y = pd.cut(
             df.price_num,
             list(range(0, 100000, 10000)) + [np.inf],
@@ -154,6 +166,8 @@ def price_category(price, n):
     return min(9, int(price // 10000))
 
 
+# Website header
+
 st.title('🚗 Used Car Price Predictor')
 
 st.caption(
@@ -162,18 +176,15 @@ st.caption(
 )
 
 st.write(
-    'Enter vehicle information to predict a price '
-    'range using machine learning.'
+    'Discover the estimated value of a used vehicle '
+    'using machine learning and comparable vehicle data.'
 )
 
 try:
     df = load_data()
 
 except Exception:
-    st.error(
-        'Could not load the dataset. '
-        'Please contact the app owner.'
-    )
+    st.error('Could not load the dataset.')
     st.stop()
 
 
@@ -185,7 +196,7 @@ c1.metric('Dataset listings', f'{len(df):,}')
 c2.metric('3 Categories', '81.55%')
 c3.metric('10 Categories', '51.50%')
 
-st.caption('Accuracy from the original research test.')
+st.caption('Accuracy from the original research experiment.')
 
 st.divider()
 
@@ -201,13 +212,11 @@ n = st.radio(
 
 if n == 3:
     st.caption(
-        'Neural Network — broader price ranges '
-        'with higher research accuracy.'
+        'Neural Network | Broad price categories'
     )
 else:
     st.caption(
-        'Support Vector Machine — more specific '
-        'price ranges with lower research accuracy.'
+        'Support Vector Machine | Detailed price categories'
     )
 
 
@@ -228,13 +237,6 @@ brand = st.selectbox(
 
 is_exotic = brand.lower().strip() in EXOTIC_BRANDS
 
-if is_exotic:
-    st.warning(
-        'Rare luxury or exotic vehicle selected. '
-        'The model may substantially underestimate '
-        'the value of these vehicles.'
-    )
-
 
 # Model selection
 
@@ -251,7 +253,7 @@ model = st.selectbox(
 subset = subset[subset.model == model]
 
 
-# Restrict years to those present in the dataset
+# Model year selection
 
 years = sorted(
     subset.model_year.dropna().astype(int).unique(),
@@ -259,7 +261,7 @@ years = sorted(
 )
 
 if not years:
-    st.error('No valid model years available.')
+    st.info('No model years available.')
     st.stop()
 
 a, b = st.columns(2)
@@ -271,6 +273,9 @@ year = a.selectbox(
 )
 
 year_subset = subset[subset.model_year == year]
+
+
+# Mileage selection
 
 median_mileage = year_subset.mileage_num.median()
 
@@ -288,17 +293,6 @@ mileage = b.number_input(
     step=1000,
     key=f'mileage_{brand}_{model}_{year}'
 )
-
-st.caption(
-    f'{len(subset)} matching model listings in dataset. '
-    f'{len(year_subset)} matching model-year listings.'
-)
-
-if len(subset) < 5:
-    st.warning(
-        'Very limited training examples for this vehicle. '
-        'Predictions may be unreliable.'
-    )
 
 
 # Vehicle information
@@ -349,7 +343,7 @@ if st.button(
     use_container_width=True
 ):
 
-    with st.spinner('Preparing model and predicting...'):
+    with st.spinner('Calculating estimated value...'):
 
         pipe = train(df, n)
 
@@ -364,7 +358,10 @@ if st.button(
 
     st.divider()
 
-    st.subheader('Prediction results')
+    st.subheader(f'{year} {brand} {model}')
+
+    st.caption(f'{mileage:,} miles')
+
 
     # Find comparable vehicles
 
@@ -385,92 +382,81 @@ if st.button(
         <= max(5000, mileage * 0.35)
     ]
 
-    unreliable = (
-        is_exotic
-        or len(subset) < 5
-        or len(comparable) < 3
-    )
 
-    # Original machine learning result
+    # Exotic and luxury vehicle estimates
 
-    if unreliable:
-        st.warning(
-            'Low-confidence ML prediction: '
-            + LABELS[n][result]
-        )
-    else:
-        st.write(
-            'Original ML prediction: '
-            + LABELS[n][result]
-        )
+    if is_exotic:
 
-    # Comparable vehicle analysis
+        reference_data = comparable
 
-    if len(comparable):
+        if reference_data.empty:
+            reference_data = year_subset
 
-        median = float(comparable.price_num.median())
+        if reference_data.empty:
+            reference_data = subset
 
-        reference = price_category(median, n)
+        median = float(reference_data.price_num.median())
 
-        categories = comparable.price_num.map(
-            lambda price: price_category(price, n)
-        )
+        if pd.notna(median):
 
-        agreement = (categories == reference).mean()
-
-        disagreement = abs(reference - result)
-
-        if disagreement >= 2 and agreement >= 0.8:
-
-            st.warning(
-                'The machine learning prediction differs '
-                'substantially from comparable listings.'
+            st.metric(
+                'Estimated vehicle value',
+                f'${median:,.0f}'
             )
 
-            if len(comparable) >= 3:
-                st.info(
-                    'Comparable-based price range: '
-                    + LABELS[n][reference]
-                )
-            else:
-                st.warning(
-                    'Comparable-based range: '
-                    + LABELS[n][reference]
-                    + ' (limited data)'
-                )
+            reference = price_category(median, n)
 
-        elif unreliable:
+            st.success(
+                'Comparable price range: '
+                + LABELS[n][reference]
+            )
 
-            st.warning(
-                'Estimated price range: '
-                + LABELS[n][result]
-                + ' — use caution.'
+            st.caption(
+                f'Comparable-based estimate using '
+                f'{len(reference_data)} historical listing(s).'
             )
 
         else:
 
-            st.success(
-                'Predicted price range: '
+            st.info('No comparable pricing data available.')
+
+        with st.expander('Machine learning result'):
+
+            st.write(
+                'Original ML prediction: '
                 + LABELS[n][result]
             )
 
-        st.metric(
-            'Median comparable listing price',
-            f'${median:,.0f}'
+
+    # Standard vehicle predictions
+
+    else:
+
+        st.success(
+            'Predicted price range: '
+            + LABELS[n][result]
         )
 
-        st.caption(
-            f'{len(comparable)} nearby dataset listing(s). '
-            'Historical asking prices, not current appraisals.'
-        )
+        if not comparable.empty:
 
-        if len(comparable) < 3:
-            st.warning(
-                'Very limited comparable data. '
-                'This estimate may be inaccurate.'
+            median = float(comparable.price_num.median())
+
+            st.metric(
+                'Median comparable price',
+                f'${median:,.0f}'
             )
 
-        with st.expander('View comparable vehicles'):
+            st.caption(
+                f'Based on {len(comparable)} '
+                'similar vehicle listings.'
+            )
+
+
+    # Comparable listings
+
+    if not comparable.empty:
+
+        with st.expander('View similar vehicles'):
 
             display = comparable[
                 [
@@ -500,35 +486,15 @@ if st.button(
                 hide_index=True
             )
 
-    else:
-
-        st.warning(
-            'No close same-model comparable vehicles '
-            'were found. A reliable estimate cannot '
-            'be established.'
-        )
-
-    if is_exotic:
-
-        st.info(
-            'Research limitation: rare and exotic cars '
-            'may be underrepresented in the dataset. '
-            'The highest detailed price category is '
-            '$90,000+, so the model cannot distinguish '
-            'between a $100,000 car and a $3 million car.'
-        )
-
 
 st.divider()
 
 st.caption(
-    'Educational estimate, not an appraisal. '
-    'Unknown details are imputed. Demo models are '
-    'retrained on all available data. Displayed test '
-    'scores are from the original held-out research '
-    'experiment. Comparable safeguards have not been '
-    'evaluated by the original research accuracy tests. '
-    'Market prices may differ.'
+    'Educational research tool. Estimates are based on '
+    'historical vehicle data and may differ from current '
+    'market values. Demo models are trained on all '
+    'available data. Comparable-based estimates are '
+    'separate from the original ML accuracy experiment.'
 )
 
 st.markdown(
