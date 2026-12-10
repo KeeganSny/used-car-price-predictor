@@ -35,19 +35,21 @@ LABELS = {
     ] + ['$90,000 or more']
 }
 
-EXOTIC_BRANDS = {
-    'bugatti',
-    'ferrari',
-    'lamborghini',
-    'mclaren',
-    'rolls-royce',
-    'rolls royce',
-    'bentley',
-    'aston martin',
-    'koenigsegg',
-    'pagani',
-    'maybach',
-    'maserati'
+# Illustrative exotic brand reference ranges.
+# These are not trained ML predictions or live market prices.
+
+EXOTIC_RANGES = {
+    'bugatti': (1000000, 5000000),
+    'koenigsegg': (1000000, 4000000),
+    'pagani': (1500000, 5000000),
+    'ferrari': (80000, 500000),
+    'lamborghini': (100000, 500000),
+    'mclaren': (80000, 350000),
+    'rolls-royce': (50000, 450000),
+    'rolls royce': (50000, 450000),
+    'bentley': (15000, 250000),
+    'aston martin': (30000, 250000),
+    'rimac': (1000000, 2500000)
 }
 
 
@@ -69,6 +71,7 @@ def load_data():
         ('price', 'price_num'),
         ('milage', 'mileage_num')
     ]:
+
         df[target] = pd.to_numeric(
             df[source].astype(str).str.replace(
                 r'[^\d.]', '', regex=True
@@ -157,10 +160,13 @@ def train(df, n):
 def price_category(price, n):
 
     if n == 3:
+
         if price <= 21500:
             return 0
+
         elif price <= 42598:
             return 1
+
         return 2
 
     return min(9, int(price // 10000))
@@ -176,14 +182,16 @@ st.caption(
 )
 
 st.write(
-    'Discover the estimated value of a used vehicle '
-    'using machine learning and comparable vehicle data.'
+    'Discover the estimated value of a vehicle using '
+    'machine learning and comparable vehicle data.'
 )
 
 try:
+
     df = load_data()
 
 except Exception:
+
     st.error('Could not load the dataset.')
     st.stop()
 
@@ -211,18 +219,24 @@ n = st.radio(
 )
 
 if n == 3:
+
     st.caption(
         'Neural Network | Broad price categories'
     )
+
 else:
+
     st.caption(
         'Support Vector Machine | Detailed price categories'
     )
 
 
 # Brand selection
+# Users can select or type any brand.
 
-brands = sorted(df.brand.dropna().unique())
+brands = sorted(
+    df.brand.dropna().unique().tolist()
+)
 
 default_brand = (
     brands.index('Toyota')
@@ -232,57 +246,108 @@ default_brand = (
 brand = st.selectbox(
     'Brand',
     brands,
-    index=default_brand
+    index=default_brand,
+    accept_new_options=True
 )
 
-is_exotic = brand.lower().strip() in EXOTIC_BRANDS
+if not brand:
+    st.stop()
+
+brand = brand.strip()
+
+brand_matches = {
+    str(b).lower(): b for b in brands
+}
+
+brand = brand_matches.get(
+    brand.lower(),
+    brand
+)
+
+brand_key = brand.lower()
+
+is_exotic = brand_key in EXOTIC_RANGES
+
+brand_subset = df[
+    df.brand.astype(str).str.lower() == brand_key
+]
 
 
 # Model selection
+# Users can select or type any model.
 
-subset = df[df.brand == brand]
-
-models = sorted(subset.model.dropna().unique())
+models = sorted(
+    brand_subset.model.dropna().unique().tolist()
+)
 
 model = st.selectbox(
     'Model',
     models,
+    index=0 if models else None,
+    accept_new_options=True,
+    placeholder='Select or type any model',
     key=f'model_{brand}'
 )
 
-subset = subset[subset.model == model]
+if not model:
 
+    st.caption('Enter a vehicle model to continue.')
+    st.stop()
 
-# Model year selection
+model = model.strip()
 
-years = sorted(
-    subset.model_year.dropna().astype(int).unique(),
-    reverse=True
+model_matches = {
+    str(m).lower(): m for m in models
+}
+
+model = model_matches.get(
+    model.lower(),
+    model
 )
 
-if not years:
-    st.info('No model years available.')
-    st.stop()
+subset = brand_subset[
+    brand_subset.model.astype(str).str.lower()
+    == model.lower()
+]
+
+
+# Model year
+# Any year between 1900 and 2026.
 
 a, b = st.columns(2)
 
-year = a.selectbox(
+median_year = subset.model_year.median()
+
+default_year = (
+    int(median_year)
+    if pd.notna(median_year)
+    else 2024
+)
+
+year = a.number_input(
     'Model year',
-    years,
+    min_value=1900,
+    max_value=2026,
+    value=int(np.clip(default_year, 1900, 2026)),
+    step=1,
     key=f'year_{brand}_{model}'
 )
 
-year_subset = subset[subset.model_year == year]
+year_subset = subset[
+    subset.model_year == year
+]
 
 
-# Mileage selection
+# Mileage
 
 median_mileage = year_subset.mileage_num.median()
 
 if pd.isna(median_mileage):
+
     median_mileage = subset.mileage_num.median()
 
 if pd.isna(median_mileage):
+
     median_mileage = 50000
 
 mileage = b.number_input(
@@ -304,6 +369,9 @@ row = {
     'mileage_num': mileage
 }
 
+
+# Optional vehicle details
+
 with st.expander('Additional vehicle details (optional)'):
 
     for col in CAT[2:]:
@@ -313,11 +381,19 @@ with st.expander('Additional vehicle details (optional)'):
         )
 
         if not opts:
+
             opts = sorted(
                 subset[col].dropna().unique().tolist()
             )
 
         if not opts:
+
+            opts = sorted(
+                brand_subset[col].dropna().unique().tolist()
+            )
+
+        if not opts:
+
             opts = sorted(
                 df[col].dropna().unique().tolist()
             )
@@ -325,6 +401,7 @@ with st.expander('Additional vehicle details (optional)'):
         choice = st.selectbox(
             col.replace('_', ' ').title(),
             ['Unknown / not specified'] + opts,
+            accept_new_options=True,
             key=f'{brand}_{model}_{year}_{col}'
         )
 
@@ -383,52 +460,65 @@ if st.button(
     ]
 
 
-    # Exotic and luxury vehicle estimates
+    # Exotic vehicle valuation
 
     if is_exotic:
 
         reference_data = comparable
 
         if reference_data.empty:
+
             reference_data = year_subset
 
         if reference_data.empty:
+
             reference_data = subset
 
-        median = float(reference_data.price_num.median())
+        if not reference_data.empty:
 
-        if pd.notna(median):
+            median = float(
+                reference_data.price_num.median()
+            )
 
             st.metric(
-                'Estimated vehicle value',
+                'Comparable vehicle value',
                 f'${median:,.0f}'
             )
 
             reference = price_category(median, n)
 
             st.success(
-                'Comparable price range: '
+                'Comparable price category: '
                 + LABELS[n][reference]
             )
 
             st.caption(
-                f'Comparable-based estimate using '
-                f'{len(reference_data)} historical listing(s).'
+                f'Based on {len(reference_data)} '
+                'historical vehicle listing(s).'
             )
 
         else:
 
-            st.info('No comparable pricing data available.')
+            low, high = EXOTIC_RANGES[brand_key]
 
-        with st.expander('Machine learning result'):
+            st.success(
+                f'Illustrative price range: '
+                f'${low:,} – ${high:,}'
+            )
+
+            st.caption(
+                'General brand reference range, not a '
+                'model-specific or machine learning valuation.'
+            )
+
+        with st.expander('Original machine learning result'):
 
             st.write(
-                'Original ML prediction: '
-                + LABELS[n][result]
+                'ML prediction: ' + LABELS[n][result]
             )
 
 
-    # Standard vehicle predictions
+    # Standard vehicle valuation
 
     else:
 
@@ -439,7 +529,9 @@ if st.button(
 
         if not comparable.empty:
 
-            median = float(comparable.price_num.median())
+            median = float(
+                comparable.price_num.median()
+            )
 
             st.metric(
                 'Median comparable price',
@@ -451,8 +543,26 @@ if st.button(
                 'similar vehicle listings.'
             )
 
+        elif not subset.empty:
 
-    # Comparable listings
+            median = float(
+                subset.price_num.median()
+            )
+
+            st.metric(
+                'Historical model median price',
+                f'${median:,.0f}'
+            )
+
+        else:
+
+            st.caption(
+                'Custom vehicle prediction based on '
+                'available learned features.'
+            )
+
+
+    # Comparable vehicle listings
 
     if not comparable.empty:
 
@@ -487,14 +597,16 @@ if st.button(
             )
 
 
+# Footer
+
 st.divider()
 
 st.caption(
-    'Educational research tool. Estimates are based on '
-    'historical vehicle data and may differ from current '
-    'market values. Demo models are trained on all '
-    'available data. Comparable-based estimates are '
-    'separate from the original ML accuracy experiment.'
+    'Educational research tool. Estimates may differ '
+    'from current market values. Custom vehicles may '
+    'contain features not seen during training. '
+    'Comparable and illustrative reference estimates '
+    'are separate from the original ML accuracy experiment.'
 )
 
 st.markdown(
