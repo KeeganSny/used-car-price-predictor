@@ -53,7 +53,7 @@ subset = df[df.brand == brand]
 model = st.selectbox('Model',sorted(subset.model.dropna().unique()))
 subset = subset[subset.model == model]
 a,b = st.columns(2)
-year = a.number_input('Model year',min_value=int(df.model_year.min()),max_value=2027,value=int(subset.model_year.median()),step=1)
+year = a.number_input('Model year',min_value=int(df.model_year.min()),max_value=int(df.model_year.max()),value=int(subset.model_year.median()),step=1)
 mileage = b.number_input('Mileage (miles)',min_value=0,max_value=1000000,value=int(subset.mileage_num.median()),step=1000)
 row = {'brand':brand,'model':model,'model_year':year,'mileage_num':mileage}
 with st.expander('Additional vehicle details (optional)'):
@@ -66,6 +66,32 @@ if st.button('Predict price range',type='primary'):
     with st.spinner('Preparing model and predicting...'):
         pipe = train(df,n)
         result = int(pipe.predict(pd.DataFrame([row],columns=NUM+CAT))[0])
-    st.success('Predicted price range: '+LABELS[n][result])
-st.caption('Educational estimate, not an appraisal. Unknown details are imputed. Demo models are retrained on all available data; displayed test scores are from the original held-out research experiment. Market prices may differ.')
+    # Compare with nearby examples of the same make and model.
+    comparable = subset.dropna(subset=['model_year','mileage_num','price_num']).copy()
+    comparable = comparable[(comparable.model_year-year).abs() <= 2]
+    comparable = comparable[(comparable.mileage_num-mileage).abs() <= max(5000, mileage*0.35)]
+    def price_category(price):
+        if n == 3:
+            return 0 if price <= 21500 else (1 if price <= 42598 else 2)
+        return min(9, int(price // 10000))
+    st.write('Original ML prediction: '+LABELS[n][result])
+    if len(comparable):
+        median = float(comparable.price_num.median())
+        reference = price_category(median)
+        # Require a large category disagreement and a consistent comparable range.
+        categories = comparable.price_num.map(price_category)
+        if abs(reference-result) >= 2 and (categories == reference).mean() >= 0.8:
+            if len(comparable) >= 3:
+                st.success('Comparable-adjusted price range: '+LABELS[n][reference])
+            else:
+                st.warning('ML estimate is unreliable. Comparable-based range: '+LABELS[n][reference]+' (low confidence)')
+        else:
+            st.success('Predicted price range: '+LABELS[n][result])
+        st.caption(f'{len(comparable)} nearby dataset listing(s); median listed price: ${median:,.0f}. Historical asking prices, not current appraisals.')
+        if len(comparable) < 3:
+            st.warning('Very limited comparable data. Treat this estimate cautiously.')
+    else:
+        st.success('Predicted price range: '+LABELS[n][result])
+        st.warning('No close same-model comparables found. This estimate may be unreliable.')
+st.caption('Educational estimate, not an appraisal. Unknown details are imputed. Demo models are retrained on all available data; displayed test scores are from the original held-out research experiment. Comparable safeguards are a new demo feature and have not been evaluated by the original research accuracy tests. Market prices may differ.')
 st.markdown('[Dataset source](https://www.kaggle.com/datasets/taeefnajib/used-car-price-prediction-dataset)')
